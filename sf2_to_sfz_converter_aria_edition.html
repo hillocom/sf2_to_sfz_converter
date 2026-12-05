@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SF2 to SFZ Converter — ARIA Extension Studio</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- JSZip for client-side ZIP archiving -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Font Awesome for DAW/Studio icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            daw: {
+              bg: '#0f1115',
+              panel: '#171a21',
+              card: '#1e222b',
+              border: '#2c3240',
+              accent: '#3b82f6',
+              accentHover: '#2563eb',
+              cyan: '#06b6d4',
+              emerald: '#10b981',
+              amber: '#f59e0b',
+              rose: '#f43f5e',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom scrollbar for studio look */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #171a21;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2c3240;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3e4659;
+    }
+    .glass-panel {
+      background: rgba(23, 26, 33, 0.85);
+      backdrop-filter: blur(12px);
+    }
+  </style>
+</head>
+<body class="bg-daw-bg text-slate-200 font-sans min-h-screen flex flex-col selection:bg-daw-accent selection:text-white">
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-daw-border bg-daw-panel/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/20 text-white">
+          <i class="fa-solid fa-wave-square text-lg"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-lg tracking-tight text-white">SF2 <i class="fa-solid fa-arrow-right text-xs text-cyan-400 mx-1"></i> SFZ Converter</h1>
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">ARIA 拡張準拠</span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">クライアントサイド完結型 SoundFont → Sforzando / ARIA 変換スタジオ</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <button id="btnReset" class="hidden px-3 py-1.5 text-xs font-medium rounded-lg bg-daw-card hover:bg-slate-700 text-slate-300 border border-daw-border transition flex items-center gap-1.5">
+          <i class="fa-solid fa-rotate-left"></i> 別のSF2を読み込む
+        </button>
+        <a href="https://sfzformat.com/extensions/aria/" target="_blank" rel="noopener noreferrer" class="text-xs text-slate-400 hover:text-cyan-400 transition flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-daw-card">
+          <i class="fa-solid fa-book-open"></i> <span class="hidden md:inline">ARIA仕様リファレンス</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Toast / Notification Banner -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <!-- Step 1: Dropzone (Shown initially) -->
+    <section id="dropZoneSection" class="py-8 sm:py-16">
+      <div id="dropZone" class="max-w-2xl mx-auto border-2 border-dashed border-daw-border hover:border-cyan-400/70 bg-daw-panel/60 hover:bg-daw-panel rounded-2xl p-8 sm:p-14 text-center transition-all cursor-pointer group shadow-xl">
+        <input type="file" id="sf2FileInput" accept=".sf2,.SF2" class="hidden" />
+        <div class="w-16 h-16 mx-auto mb-5 rounded-2xl bg-daw-card border border-daw-border group-hover:border-cyan-500/50 group-hover:scale-105 transition-all flex items-center justify-center text-cyan-400 shadow-inner">
+          <i class="fa-solid fa-file-audio text-3xl"></i>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-bold text-white mb-2">SoundFont (.sf2) ファイルをドロップ</h2>
+        <p class="text-sm text-slate-400 mb-6 leading-relaxed">
+          またはクリックしてファイルを選択してください。<br />
+          すべての解析・WAV抽出・SFZ生成はブラウザ内で高速に処理され、外部サーバーへ送信されません。
+        </p>
+        <div class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-daw-accent group-hover:bg-daw-accentHover text-white font-medium text-sm shadow-lg shadow-blue-500/25 transition">
+          <i class="fa-solid fa-folder-open"></i> ファイルを選択
+        </div>
+
+        <div class="mt-8 pt-6 border-t border-daw-border/60 grid grid-cols-1 sm:grid-cols-3 gap-4 text-left text-xs text-slate-400">
+          <div class="flex items-start gap-2.5">
+            <i class="fa-solid fa-folder-tree text-cyan-400 mt-0.5"></i>
+            <div>
+              <strong class="text-slate-200 block">自動フォルダ構成</strong>
+              プログラム名フォルダ内に <code>.sfz</code> と <code>samples/*.wav</code> を整理
+            </div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i class="fa-solid fa-sliders text-emerald-400 mt-0.5"></i>
+            <div>
+              <strong class="text-slate-200 block">ARIA 拡張完全対応</strong>
+              <code>&lt;control&gt;</code>、マクロCC、ADSR、フィルタ、ループ情報を正確に変換
+            </div>
+          </div>
+          <div class="flex items-start gap-2.5">
+            <i class="fa-solid fa-headphones text-amber-400 mt-0.5"></i>
+            <div>
+              <strong class="text-slate-200 block">Web Audio 試聴機能</strong>
+              変換前にプリセット構造や抽出WAVをブラウザで即座に再生確認
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Workspace (Shown after SF2 is loaded) -->
+    <div id="workspaceSection" class="hidden space-y-6">
+
+      <!-- SF2 File Info & Global Export Bar -->
+      <div class="bg-daw-panel border border-daw-border rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center gap-4">
+          <div class="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shrink-0">
+            <i class="fa-solid fa-compact-disc text-xl"></i>
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 id="sf2Title" class="text-lg font-bold text-white">SoundFont Name</h2>
+              <span id="sf2VersionBadge" class="text-xs px-2 py-0.5 rounded bg-daw-card border border-daw-border text-slate-300 font-mono">v2.01</span>
+              <span id="sf2BitBadge" class="text-xs px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono">16-bit PCM</span>
+            </div>
+            <p id="sf2Meta" class="text-xs text-slate-400 mt-1">
+              プリセット数: 0 | インストゥルメント数: 0 | サンプル数: 0
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="btnExportSelected" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-semibold text-sm shadow-lg shadow-blue-500/20 transition flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-file-zipper"></i>
+            <span id="btnExportLabel">選択中をZIPで一括変換・ダウンロード</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Progress Bar (Visible during ZIP generation) -->
+      <div id="progressPanel" class="hidden bg-daw-panel border border-cyan-500/40 rounded-2xl p-4 shadow-lg">
+        <div class="flex items-center justify-between text-xs mb-2">
+          <span id="progressStatus" class="font-medium text-cyan-300 flex items-center gap-2">
+            <i class="fa-solid fa-spinner fa-spin"></i> 変換処理を実行中...
+          </span>
+          <span id="progressPercent" class="font-mono text-slate-300">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-daw-card rounded-full overflow-hidden border border-daw-border">
+          <div id="progressBar" class="h-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Conversion Settings Panel (Collapsible / Compact Grid) -->
+      <div class="bg-daw-panel border border-daw-border rounded-2xl p-4 sm:p-5 shadow-lg">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+            <i class="fa-solid fa-sliders text-cyan-400"></i> 変換オプション & ARIA 拡張設定
+          </h3>
+          <span class="text-[11px] text-slate-400">出力構造: <code class="text-cyan-300">[プログラム名]/[プログラム名].sfz</code> + <code class="text-cyan-300">samples/*.wav</code></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <!-- Folder Naming -->
+          <div class="bg-daw-card border border-daw-border rounded-xl p-3">
+            <label class="block text-slate-400 font-medium mb-1.5">フォルダ・SFZファイル名の形式</label>
+            <select id="optFolderFormat" class="w-full bg-daw-bg border border-daw-border rounded-lg px-2.5 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="name">プログラム名のみ (例: Grand_Piano)</option>
+              <option value="bank_prog_name">Bank-Prog_プログラム名 (例: 000-000_Grand_Piano)</option>
+              <option value="prog_name">Prog_プログラム名 (例: 000_Grand_Piano)</option>
+            </select>
+          </div>
+
+          <!-- ARIA Extensions -->
+          <div class="bg-daw-card border border-daw-border rounded-xl p-3">
+            <label class="block text-slate-400 font-medium mb-1.5">ARIA 拡張コントロール定義</label>
+            <select id="optAriaControls" class="w-full bg-daw-bg border border-daw-border rounded-lg px-2.5 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="full">標準 + ARIA拡張ヘッダ (CC7/10/11/74/71/1 マクロ付)</option>
+              <option value="basic">標準 ARIA ヘッダ (default_path + 基本CC)</option>
+              <option value="minimal">最小構成 (default_path=samples/ のみ)</option>
+            </select>
+          </div>
+
+          <!-- WAV Bit Depth & Loop Chunk -->
+          <div class="bg-daw-card border border-daw-border rounded-xl p-3">
+            <label class="block text-slate-400 font-medium mb-1.5">WAV 出力フォーマット</label>
+            <select id="optWavFormat" class="w-full bg-daw-bg border border-daw-border rounded-lg px-2.5 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="native_smpl">原音ビット深度 (16/24-bit) + smplループチャンク埋込</option>
+              <option value="16bit_smpl">16-bit PCM 統一 + smplループチャンク埋込</option>
+              <option value="native_nosmpl">原音ビット深度 (SFZ側ループ指定のみ)</option>
+            </select>
+          </div>
+
+          <!-- Region Grouping -->
+          <div class="bg-daw-card border border-daw-border rounded-xl p-3">
+            <label class="block text-slate-400 font-medium mb-1.5">SFZ 階層構造 & エンベロープ変換</label>
+            <select id="optHierarchy" class="w-full bg-daw-bg border border-daw-border rounded-lg px-2.5 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+              <option value="group_region">&lt;global&gt; / &lt;group&gt; / &lt;region&gt; 階層化 (推奨)</option>
+              <option value="flat_region">&lt;global&gt; / &lt;region&gt; フラット展開</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Split View: Preset List (Left) & Inspector / SFZ Preview (Right) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Left Column: Preset / Program List (5 cols) -->
+        <div class="lg:col-span-5 bg-daw-panel border border-daw-border rounded-2xl flex flex-col overflow-hidden shadow-lg h-[640px]">
+          <div class="p-4 border-b border-daw-border bg-daw-card/50 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-list-music text-cyan-400"></i> プログラム一覧
+                <span id="presetCountBadge" class="px-2 py-0.5 text-xs rounded-full bg-daw-bg text-slate-300 font-mono">0</span>
+              </h3>
+              <div class="flex items-center gap-2 text-xs">
+                <button id="btnSelectAll" class="text-cyan-400 hover:underline">全選択</button>
+                <span class="text-slate-600">|</span>
+                <button id="btnDeselectAll" class="text-slate-400 hover:text-slate-200 hover:underline">全解除</button>
+              </div>
+            </div>
+
+            <!-- Search box -->
+            <div class="relative">
+              <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+              <input type="text" id="presetSearchInput" placeholder="プログラム名やバンク番号で検索..." class="w-full bg-daw-bg border border-daw-border rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500" />
+            </div>
+          </div>
+
+          <!-- Preset Items Container -->
+          <div id="presetListContainer" class="flex-1 overflow-y-auto divide-y divide-daw-border/60">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Right Column: Inspector (SFZ Code Preview, Folder Tree & Sample Audition) (7 cols) -->
+        <div class="lg:col-span-7 bg-daw-panel border border-daw-border rounded-2xl flex flex-col overflow-hidden shadow-lg h-[640px]">
+          <!-- Inspector Header & Tabs -->
+          <div class="p-4 border-b border-daw-border bg-daw-card/50 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="text-[11px] font-mono text-cyan-400 block" id="inspectorBankProg">BANK 000 : PROG 000</span>
+              <h3 id="inspectorTitle" class="text-base font-bold text-white">プリセットを選択してください</h3>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <!-- Tab Switcher -->
+              <div class="inline-flex rounded-lg bg-daw-bg p-1 border border-daw-border text-xs">
+                <button data-tab="sfz" class="inspector-tab px-3 py-1 rounded-md font-medium bg-daw-accent text-white transition">
+                  <i class="fa-solid fa-code mr-1"></i>SFZ プレビュー
+                </button>
+                <button data-tab="samples" class="inspector-tab px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">
+                  <i class="fa-solid fa-volume-high mr-1"></i>サンプル試聴 (<span id="sampleTabCount">0</span>)
+                </button>
+                <button data-tab="tree" class="inspector-tab px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">
+                  <i class="fa-solid fa-folder-tree mr-1"></i>出力構成
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 1: SFZ Code Preview -->
+          <div id="tabContentSfz" class="flex-1 flex flex-col overflow-hidden">
+            <div class="px-4 py-2 bg-daw-bg/70 border-b border-daw-border flex items-center justify-between text-xs">
+              <span id="sfzFilenameLabel" class="font-mono text-slate-400">program.sfz</span>
+              <div class="flex items-center gap-2">
+                <button id="btnCopySfz" class="px-2.5 py-1 rounded bg-daw-card hover:bg-slate-700 text-slate-300 border border-daw-border transition flex items-center gap-1.5">
+                  <i class="fa-regular fa-copy"></i> SFZをコピー
+                </button>
+                <button id="btnDownloadSinglePreset" class="px-2.5 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-download"></i> このプログラムのみZIP保存
+                </button>
+              </div>
+            </div>
+            <pre id="sfzCodePreview" class="flex-1 p-4 overflow-auto font-mono text-xs leading-relaxed text-slate-200 bg-[#0c0e12] select-all"></pre>
+          </div>
+
+          <!-- Tab 2: Samples Audition -->
+          <div id="tabContentSamples" class="hidden flex-1 flex-col overflow-hidden">
+            <div class="px-4 py-2.5 bg-daw-bg/70 border-b border-daw-border flex items-center justify-between text-xs text-slate-400">
+              <span>クリックしてWeb Audio APIでサンプルを再生（ループ区間対応）</span>
+              <button id="btnStopAudio" class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/30 transition flex items-center gap-1">
+                <i class="fa-solid fa-stop"></i> 停止
+              </button>
+            </div>
+            <div id="sampleListContainer" class="flex-1 overflow-y-auto divide-y divide-daw-border/60 p-2">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+          <!-- Tab 3: Directory Tree Preview -->
+          <div id="tabContentTree" class="hidden flex-1 overflow-y-auto p-5 bg-[#0c0e12] font-mono text-xs text-slate-300">
+            <div class="mb-3 text-slate-400 font-sans">
+              生成されるZIP内のディレクトリ階層イメージ（要件準拠）：
+            </div>
+            <div id="directoryTreePreview" class="space-y-1 leading-relaxed"></div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-daw-border bg-daw-panel/60 py-4 text-center text-xs text-slate-500">
+    SF2 to SFZ Converter (ARIA Extension Compliant) — 100% Client-Side Audio Engine
+  </footer>
+
+  <!-- Main Application Script -->
+  <script>
+    /**
+     * ============================================================================
+     * SF2 to SFZ Converter (ARIA Extension Compliant)
+     * Complete client-side SoundFont 2.01 / 2.04 parser, WAV encoder (with smpl chunk),
+     * ARIA SFZ generator, Web Audio synthesizer preview, and JSZip packager.
+     * ============================================================================
+     */
+
+    // ----------------------------------------------------------------------------
+    // 1. SF2 Generator Enumerations & Conversion Math (SoundFont 2.04 Spec)
+    // ----------------------------------------------------------------------------
+    const SF2_GEN = {
+      startAddrsOffset: 0,
+      endAddrsOffset: 1,
+      startloopAddrsOffset: 2,
+      endloopAddrsOffset: 3,
+      startAddrsCoarseOffset: 4,
+      modLfoToPitch: 5,
+      vibLfoToPitch: 6,
+      modEnvToPitch: 7,
+      initialFilterFc: 8,
+      initialFilterQ: 9,
+      modLfoToFilterFc: 10,
+      modEnvToFilterFc: 11,
+      endAddrsCoarseOffset: 12,
+      modLfoToVolume: 13,
+      chorusEffectsSend: 15,
+      reverbEffectsSend: 16,
+      pan: 17,
+      delayModLFO: 21,
+      freqModLFO: 22,
+      delayVibLFO: 23,
+      freqVibLFO: 24,
+      delayModEnv: 25,
+      attackModEnv: 26,
+      holdModEnv: 27,
+      decayModEnv: 28,
+      sustainModEnv: 29,
+      releaseModEnv: 30,
+      keynumToModEnvHold: 31,
+      keynumToModEnvDecay: 32,
+      delayVolEnv: 33,
+      attackVolEnv: 34,
+      holdVolEnv: 35,
+      decayVolEnv: 36,
+      sustainVolEnv: 37,
+      releaseVolEnv: 38,
+      keynumToVolEnvHold: 39,
+      keynumToVolEnvDecay: 40,
+      instrument: 41,
+      keyRange: 43,
+      velRange: 44,
+      startloopAddrsCoarseOffset: 45,
+      keynum: 46,
+      velocity: 47,
+      initialAttenuation: 48,
+      endloopAddrsCoarseOffset: 50,
+      coarseTune: 51,
+      fineTune: 52,
+      sampleID: 53,
+      sampleModes: 54,
+      scaleTuning: 56,
+      exclusiveClass: 57,
+      overridingRootKey: 58,
+      endOper: 60
+    };
+
+    // Default SF2 generator values (when omitted in instrument/preset zones)
+    const SF2_GEN_DEFAULTS = {
+      [SF2_GEN.startAddrsOffset]: 0,
+      [SF2_GEN.endAddrsOffset]: 0,
+      [SF2_GEN.startloopAddrsOffset]: 0,
+      [SF2_GEN.endloopAddrsOffset]: 0,
+      [SF2_GEN.startAddrsCoarseOffset]: 0,
+      [SF2_GEN.modLfoToPitch]: 0,
+      [SF2_GEN.vibLfoToPitch]: 0,
+      [SF2_GEN.modEnvToPitch]: 0,
+      [SF2_GEN.initialFilterFc]: 13500, // cents (approx 19912 Hz -> open)
+      [SF2_GEN.initialFilterQ]: 0,      // centibels
+      [SF2_GEN.modLfoToFilterFc]: 0,
+      [SF2_GEN.modEnvToFilterFc]: 0,
+      [SF2_GEN.endAddrsCoarseOffset]: 0,
+      [SF2_GEN.modLfoToVolume]: 0,
+      [SF2_GEN.chorusEffectsSend]: 0,
+      [SF2_GEN.reverbEffectsSend]: 0,
+      [SF2_GEN.pan]: 0,                 // -500 to +500 (0.1%)
+      [SF2_GEN.delayModLFO]: -12000,
+      [SF2_GEN.freqModLFO]: 0,
+      [SF2_GEN.delayVibLFO]: -12000,
+      [SF2_GEN.freqVibLFO]: 0,
+      [SF2_GEN.delayModEnv]: -12000,
+      [SF2_GEN.attackModEnv]: -12000,
+      [SF2_GEN.holdModEnv]: -12000,
+      [SF2_GEN.decayModEnv]: -12000,
+      [SF2_GEN.sustainModEnv]: 0,
+      [SF2_GEN.releaseModEnv]: -12000,
+      [SF2_GEN.keynumToModEnvHold]: 0,
+      [SF2_GEN.keynumToModEnvDecay]: 0,
+      [SF2_GEN.delayVolEnv]: -12000,    // timecents (<1ms)
+      [SF2_GEN.attackVolEnv]: -12000,
+      [SF2_GEN.holdVolEnv]: -12000,
+      [SF2_GEN.decayVolEnv]: -12000,
+      [SF2_GEN.sustainVolEnv]: 0,       // centibels of attenuation (0 = 100%)
+      [SF2_GEN.releaseVolEnv]: -12000,
+      [SF2_GEN.keynumToVolEnvHold]: 0,
+      [SF2_GEN.keynumToVolEnvDecay]: 0,
+      [SF2_GEN.startloopAddrsCoarseOffset]: 0,
+      [SF2_GEN.keynum]: -1,
+      [SF2_GEN.velocity]: -1,
+      [SF2_GEN.initialAttenuation]: 0,  // centibels
+      [SF2_GEN.endloopAddrsCoarseOffset]: 0,
+      [SF2_GEN.coarseTune]: 0,          // semitones
+      [SF2_GEN.fineTune]: 0,            // cents
+      [SF2_GEN.sampleModes]: 0,         // 0=no loop, 1=loop continuous, 3=loop sustain
+      [SF2_GEN.scaleTuning]: 100,       // cents per key
+      [SF2_GEN.exclusiveClass]: 0,
+      [SF2_GEN.overridingRootKey]: -1
+    };
+
+    // Math helpers for SoundFont units -> SFZ units
+    function timecentsToSeconds(tc) {
+      if (tc <= -12000) return 0;
+      return Math.pow(2, tc / 1200);
+    }
+
+    function absCentsToHz(cents) {
+      return 8.175798915643707 * Math.pow(2, cents / 1200);
+    }
+
+    function formatNum(n, decimals = 4) {
+      if (Math.abs(n) < 1e-6) return '0';
+      return Number(n.toFixed(decimals)).toString();
+    }
+
+    /**
+     * Sanitize folder/file names so they work cleanly across Windows, macOS, Linux, and ZIPs.
+     * Spaces are replaced with underscores "_".
+     */
+    function sanitizeFilename(name, fallback = 'Untitled') {
+      if (!name) return fallback;
+      // Remove control chars, replace OS-forbidden chars & whitespace with "_"
+      let cleaned = name
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .trim()
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_');
+      // Avoid leading/trailing dots or underscores
+      cleaned = cleaned.replace(/^[._]+|[._]+$/g, '');
+      return cleaned.length > 0 ? cleaned : fallback;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 2. Binary SoundFont (.sf2) Parser
+    // ----------------------------------------------------------------------------
+    class SF2Parser {
+      constructor(arrayBuffer) {
+        this.buffer = arrayBuffer;
+        this.view = new DataView(arrayBuffer);
+        this.bytes = new Uint8Array(arrayBuffer);
+        this.decoder = new TextDecoder('utf-8'); // Fallback / UTF-8 / ASCII safe decode
+        this.info = {
+          version: '2.01',
+          name: 'Untitled SoundFont',
+          engine: '',
+          author: '',
+          copyright: '',
+          comments: ''
+        };
+        this.smplOffset = 0;
+        this.smplLength = 0;
+        this.sm24Offset = 0;
+        this.sm24Length = 0;
+
+        this.phdr = [];
+        this.pbag = [];
+        this.pmod = [];
+        this.pgen = [];
+        this.inst = [];
+        this.ibag = [];
+        this.imod = [];
+        this.igen = [];
+        this.shdr = [];
+      }
+
+      readFourCC(offset) {
+        return String.fromCharCode(
+          this.bytes[offset],
+          this.bytes[offset + 1],
+          this.bytes[offset + 2],
+          this.bytes[offset + 3]
+        );
+      }
+
+      readString(offset, maxLen) {
+        let end = offset;
+        const limit = Math.min(offset + maxLen, this.bytes.length);
+        while (end < limit && this.bytes[end] !== 0) {
+          end++;
+        }
+        const slice = this.bytes.subarray(offset, end);
+        try {
+          return new TextDecoder('utf-8', { fatal: true }).decode(slice).trim();
+        } catch (e) {
+          // Fallback to Shift-JIS or Latin1 for older Japanese SF2 files
+          try {
+            return new TextDecoder('shift-jis').decode(slice).trim();
+          } catch (e2) {
+            return new TextDecoder('latin1').decode(slice).trim();
+          }
+        }
+      }
+
+      parse() {
+        if (this.buffer.byteLength < 12) {
+          throw new Error('ファイルサイズが小さすぎます。有効なSF2ファイルではありません。');
+        }
+        const riff = this.readFourCC(0);
+        const sfbk = this.readFourCC(8);
+        if (riff !== 'RIFF' || sfbk !== 'sfbk') {
+          throw new Error('有効なSoundFont (RIFF/sfbk) ヘッダが見つかりませんでした。');
+        }
+
+        const totalSize = this.view.getUint32(4, true) + 8;
+        let pos = 12;
+
+        while (pos + 8 <= Math.min(totalSize, this.buffer.byteLength)) {
+          const chunkId = this.readFourCC(pos);
+          const chunkSize = this.view.getUint32(pos + 4, true);
+          const dataStart = pos + 8;
+
+          if (chunkId === 'LIST') {
+            const listType = this.readFourCC(dataStart);
+            if (listType === 'INFO') {
+              this.parseInfoList(dataStart + 4, chunkSize - 4);
+            } else if (listType === 'sdta') {
+              this.parseSdtaList(dataStart + 4, chunkSize - 4);
+            } else if (listType === 'pdta') {
+              this.parsePdtaList(dataStart + 4, chunkSize - 4);
+            }
+          }
+
+          pos = dataStart + chunkSize + (chunkSize % 2);
+        }
+
+        if (this.smplLength === 0 || this.shdr.length === 0) {
+          throw new Error('サンプルデータ (sdta/shdr) が見つかりませんでした。');
+        }
+
+        return this.buildPresets();
+      }
+
+      parseInfoList(offset, length) {
+        let pos = offset;
+        const end = offset + length;
+        while (pos + 8 <= end) {
+          const id = this.readFourCC(pos);
+          const size = this.view.getUint32(pos + 4, true);
+          const dataPos = pos + 8;
+
+          if (id === 'ifil') {
+            const major = this.view.getUint16(dataPos, true);
+            const minor = this.view.getUint16(dataPos + 2, true);
+            this.info.version = `${major}.${String(minor).padStart(2, '0')}`;
+          } else if (id === 'INAM') {
+            this.info.name = this.readString(dataPos, size) || this.info.name;
+          } else if (id === 'isng') {
+            this.info.engine = this.readString(dataPos, size);
+          } else if (id === 'IENG') {
+            this.info.author = this.readString(dataPos, size);
+          } else if (id === 'ICOP') {
+            this.info.copyright = this.readString(dataPos, size);
+          } else if (id === 'ICMT') {
+            this.info.comments = this.readString(dataPos, size);
+          }
+
+          pos = dataPos + size + (size % 2);
+        }
+      }
+
+      parseSdtaList(offset, length) {
+        let pos = offset;
+        const end = offset + length;
+        while (pos + 8 <= end) {
+          const id = this.readFourCC(pos);
+          const size = this.view.getUint32(pos + 4, true);
+          const dataPos = pos + 8;
+
+          if (id === 'smpl') {
+            this.smplOffset = dataPos;
+            this.smplLength = size;
+          } else if (id === 'sm24') {
+            this.sm24Offset = dataPos;
+            this.sm24Length = size;
+          }
+
+          pos = dataPos + size + (size % 2);
+        }
+      }
+
+      parsePdtaList(offset, length) {
+        let pos = offset;
+        const end = offset + length;
+        while (pos + 8 <= end) {
+          const id = this.readFourCC(pos);
+          const size = this.view.getUint32(pos + 4, true);
+          const dataPos = pos + 8;
+
+          switch (id) {
+            case 'phdr':
+              for (let p = dataPos; p + 38 <= dataPos + size; p += 38) {
+                this.phdr.push({
+                  name: this.readString(p, 20),
+                  preset: this.view.getUint16(p + 20, true),
+                  bank: this.view.getUint16(p + 22, true),
+                  bagNdx: this.view.getUint16(p + 24, true),
+                  library: this.view.getUint32(p + 26, true),
+                  genre: this.view.getUint32(p + 30, true),
+                  morphology: this.view.getUint32(p + 34, true)
+                });
+              }
+              break;
+
+            case 'pbag':
+              for (let p = dataPos; p + 4 <= dataPos + size; p += 4) {
+                this.pbag.push({
+                  genNdx: this.view.getUint16(p, true),
+                  modNdx: this.view.getUint16(p + 2, true)
+                });
+              }
+              break;
+
+            case 'pgen':
+              for (let p = dataPos; p + 4 <= dataPos + size; p += 4) {
+                this.pgen.push({
+                  oper: this.view.getUint16(p, true),
+                  amountUint16: this.view.getUint16(p + 2, true),
+                  amountInt16: this.view.getInt16(p + 2, true),
+                  lo: this.bytes[p + 2],
+                  hi: this.bytes[p + 3]
+                });
+              }
+              break;
+
+            case 'inst':
+              for (let p = dataPos; p + 22 <= dataPos + size; p += 22) {
+                this.inst.push({
+                  name: this.readString(p, 20),
+                  bagNdx: this.view.getUint16(p + 20, true)
+                });
+              }
+              break;
+
+            case 'ibag':
+              for (let p = dataPos; p + 4 <= dataPos + size; p += 4) {
+                this.ibag.push({
+                  genNdx: this.view.getUint16(p, true),
+                  modNdx: this.view.getUint16(p + 2, true)
+                });
+              }
+              break;
+
+            case 'igen':
+              for (let p = dataPos; p + 4 <= dataPos + size; p += 4) {
+                this.igen.push({
+                  oper: this.view.getUint16(p, true),
+                  amountUint16: this.view.getUint16(p + 2, true),
+                  amountInt16: this.view.getInt16(p + 2, true),
+                  lo: this.bytes[p + 2],
+                  hi: this.bytes[p + 3]
+                });
+              }
+              break;
+
+            case 'shdr':
+              for (let p = dataPos; p + 46 <= dataPos + size; p += 46) {
+                this.shdr.push({
+                  name: this.readString(p, 20),
+                  start: this.view.getUint32(p + 20, true),
+                  end: this.view.getUint32(p + 24, true),
+                  startLoop: this.view.getUint32(p + 28, true),
+                  endLoop: this.view.getUint32(p + 32, true),
+                  sampleRate: this.view.getUint32(p + 36, true),
+                  originalPitch: this.bytes[p + 40],
+                  pitchCorrection: this.view.getInt8(p + 41),
+                  sampleLink: this.view.getUint16(p + 42, true),
+                  sampleType: this.view.getUint16(p + 44, true)
+                });
+              }
+              break;
+          }
+
+          pos = dataPos + size + (size % 2);
+        }
+      }
+
+      /**
+       * Parse zones from pbag/pgen or ibag/igen into { globalZone, localZones[] }
+       */
+      extractZones(bagStart, bagEnd, bags, gens, targetOper) {
+        const zones = [];
+        for (let b = bagStart; b < bagEnd; b++) {
+          const genStart = bags[b].genNdx;
+          const genEnd = (b + 1 < bags.length) ? bags[b + 1].genNdx : gens.length;
+          const zone = {
+            gens: {},
+            keyRange: [0, 127],
+            velRange: [0, 127],
+            hasKeyRange: false,
+            hasVelRange: false,
+            targetId: null
+          };
+
+          for (let g = genStart; g < genEnd; g++) {
+            const gen = gens[g];
+            if (gen.oper === SF2_GEN.keyRange) {
+              zone.keyRange = [gen.lo, gen.hi];
+              zone.hasKeyRange = true;
+            } else if (gen.oper === SF2_GEN.velRange) {
+              zone.velRange = [gen.lo, gen.hi];
+              zone.hasVelRange = true;
+            } else if (gen.oper === targetOper) {
+              zone.targetId = gen.amountUint16;
+              break; // In SF2 spec, instrument (41) or sampleID (53) terminates the generator list for that zone
+            } else {
+              zone.gens[gen.oper] = gen.amountInt16;
+            }
+          }
+          zones.push(zone);
+        }
+
+        let globalZone = null;
+        const localZones = [];
+
+        zones.forEach((z, idx) => {
+          if (idx === 0 && z.targetId === null) {
+            globalZone = z;
+          } else if (z.targetId !== null) {
+            localZones.push(z);
+          }
+        });
+
+        return { globalZone, localZones };
+      }
+
+      /**
+       * Resolve all presets, merging Preset Global -> Preset Local -> Inst Global -> Inst Local
+       */
+      buildPresets() {
+        const presets = [];
+        // Last phdr record is terminal 'EOP'
+        const numPresets = Math.max(0, this.phdr.length - 1);
+
+        for (let i = 0; i < numPresets; i++) {
+          const p = this.phdr[i];
+          const pBagStart = p.bagNdx;
+          const pBagEnd = this.phdr[i + 1].bagNdx;
+
+          const { globalZone: pGlobal, localZones: pLocals } = this.extractZones(
+            pBagStart,
+            pBagEnd,
+            this.pbag,
+            this.pgen,
+            SF2_GEN.instrument
+          );
+
+          const regions = [];
+          const usedSampleIndices = new Set();
+
+          for (const pZone of pLocals) {
+            const instIdx = pZone.targetId;
+            if (instIdx === null || instIdx >= this.inst.length - 1) continue;
+
+            const instObj = this.inst[instIdx];
+            const iBagStart = instObj.bagNdx;
+            const iBagEnd = this.inst[instIdx + 1].bagNdx;
+
+            const { globalZone: iGlobal, localZones: iLocals } = this.extractZones(
+              iBagStart,
+              iBagEnd,
+              this.ibag,
+              this.igen,
+              SF2_GEN.sampleID
+            );
+
+            for (const iZone of iLocals) {
+              const sampleIdx = iZone.targetId;
+              if (sampleIdx === null || sampleIdx >= this.shdr.length - 1) continue;
+
+              const sampleHdr = this.shdr[sampleIdx];
+              if (sampleHdr.end <= sampleHdr.start) continue;
+
+              // Intersect KeyRange & VelRange across Preset Global, Preset Local, Inst Global, Inst Local
+              let loKey = 0, hiKey = 127;
+              let loVel = 0, hiVel = 127;
+
+              const applyRange = (z) => {
+                if (!z) return;
+                if (z.hasKeyRange) {
+                  loKey = Math.max(loKey, z.keyRange[0]);
+                  hiKey = Math.min(hiKey, z.keyRange[1]);
+                }
+                if (z.hasVelRange) {
+                  loVel = Math.max(loVel, z.velRange[0]);
+                  hiVel = Math.min(hiVel, z.velRange[1]);
+                }
+              };
+
+              applyRange(pGlobal);
+              applyRange(pZone);
+              applyRange(iGlobal);
+              applyRange(iZone);
+
+              // Skip impossible/empty intersections
+              if (loKey > hiKey || loVel > hiVel) continue;
+
+              // Merge Generators:
+              // Instrument level: Default -> Inst Global -> Inst Local (absolute values)
+              // Preset level: Preset Global + Preset Local (relative offsets added to Instrument values)
+              const mergedGens = { ...SF2_GEN_DEFAULTS };
+
+              if (iGlobal) {
+                for (const [op, val] of Object.entries(iGlobal.gens)) {
+                  mergedGens[op] = val;
+                }
+              }
+              if (iZone) {
+                for (const [op, val] of Object.entries(iZone.gens)) {
+                  mergedGens[op] = val;
+                }
+              }
+
+              // Preset generators act as relative offsets (except sampleModes & overridingRootKey if specified)
+              const addPresetGens = (z) => {
+                if (!z) return;
+                for (const [opStr, val] of Object.entries(z.gens)) {
+                  const op = Number(opStr);
+                  if (op === SF2_GEN.sampleModes || op === SF2_GEN.overridingRootKey || op === SF2_GEN.exclusiveClass) {
+                    mergedGens[op] = val;
+                  } else {
+                    mergedGens[op] = (mergedGens[op] || 0) + val;
+                  }
+                }
+              };
+
+              addPresetGens(pGlobal);
+              addPresetGens(pZone);
+
+              usedSampleIndices.add(sampleIdx);
+
+              regions.push({
+                instName: instObj.name,
+                sampleIdx,
+                sampleHdr,
+                loKey,
+                hiKey,
+                loVel,
+                hiVel,
+                gens: mergedGens
+              });
+            }
+          }
+
+          presets.push({
+            id: i,
+            name: p.name || `Preset_${i}`,
+            bank: p.bank,
+            preset: p.preset,
+            regions,
+            sampleIndices: Array.from(usedSampleIndices)
+          });
+        }
+
+        // Sort presets by Bank then Preset number
+        presets.sort((a, b) => (a.bank - b.bank) || (a.preset - b.preset));
+
+        return {
+          info: this.info,
+          has24Bit: this.sm24Length > 0,
+          samples: this.shdr.slice(0, Math.max(0, this.shdr.length - 1)),
+          presets,
+          smplOffset: this.smplOffset,
+          sm24Offset: this.sm24Offset,
+          view: this.view,
+          bytes: this.bytes
+        };
+      }
+    }
+
+    // ----------------------------------------------------------------------------
+    // 3. WAV Audio Extractor (16-bit / 24-bit PCM + Optional RIFF 'smpl' Loop Chunk)
+    // ----------------------------------------------------------------------------
+    function encodeSampleToWav(sf2Data, sampleIdx, options = { force16Bit: false, includeSmplChunk: true }) {
+      const shdr = sf2Data.samples[sampleIdx];
+      const numFrames = Math.max(0, shdr.end - shdr.start);
+      const sampleRate = shdr.sampleRate || 44100;
+
+      const use24Bit = sf2Data.has24Bit && !options.force16Bit;
+      const bytesPerSample = use24Bit ? 3 : 2;
+      const bitsPerSample = use24Bit ? 24 : 16;
+      const dataByteLength = numFrames * bytesPerSample;
+
+      // Determine loop points relative to sample start
+      const loopStart = Math.max(0, shdr.startLoop - shdr.start);
+      const loopEnd = Math.max(0, shdr.endLoop - shdr.start);
+      const hasLoop = options.includeSmplChunk && (loopEnd > loopStart) && (loopEnd <= numFrames);
+
+      // 'smpl' chunk size: 36 bytes header + 24 bytes per loop = 60 bytes (+8 chunk header = 68)
+      const smplChunkTotal = hasLoop ? 68 : 0;
+      const totalFileSize = 44 + dataByteLength + smplChunkTotal;
+
+      const wavBuffer = new ArrayBuffer(totalFileSize);
+      const wavView = new DataView(wavBuffer);
+      const wavBytes = new Uint8Array(wavBuffer);
+
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          wavBytes[offset + i] = str.charCodeAt(i);
+        }
+      };
+
+      // RIFF Header
+      writeStr(0, 'RIFF');
+      wavView.setUint32(4, totalFileSize - 8, true);
+      writeStr(8, 'WAVE');
+
+      // fmt chunk
+      writeStr(12, 'fmt ');
+      wavView.setUint32(16, 16, true); // PCM chunk size
+      wavView.setUint16(20, 1, true);  // AudioFormat 1 = PCM
+      wavView.setUint16(22, 1, true);  // NumChannels = 1 (SF2 samples are mono streams; stereo pairs are linked via two regions)
+      wavView.setUint32(24, sampleRate, true);
+      wavView.setUint32(28, sampleRate * bytesPerSample, true); // ByteRate
+      wavView.setUint16(32, bytesPerSample, true);              // BlockAlign
+      wavView.setUint16(34, bitsPerSample, true);
+
+      // data chunk
+      writeStr(36, 'data');
+      wavView.setUint32(40, dataByteLength, true);
+
+      const srcView = sf2Data.view;
+      const srcBytes = sf2Data.bytes;
+      const baseSampleByteOffset = sf2Data.smplOffset + shdr.start * 2;
+      const baseSm24ByteOffset = sf2Data.sm24Offset + shdr.start;
+
+      if (!use24Bit) {
+        // Fast copy 16-bit PCM samples
+        let dst = 44;
+        for (let i = 0; i < numFrames; i++) {
+          const srcPos = baseSampleByteOffset + i * 2;
+          if (srcPos + 1 < srcBytes.length) {
+            wavBytes[dst] = srcBytes[srcPos];
+            wavBytes[dst + 1] = srcBytes[srcPos + 1];
+          }
+          dst += 2;
+        }
+      } else {
+        // Combine 16-bit MSBs + 8-bit LSBs from sm24
+        let dst = 44;
+        for (let i = 0; i < numFrames; i++) {
+          const srcPos16 = baseSampleByteOffset + i * 2;
+          const srcPos8 = baseSm24ByteOffset + i;
+          const lsb = (srcPos8 < srcBytes.length) ? srcBytes[srcPos8] : 0;
+          const b0 = (srcPos16 < srcBytes.length) ? srcBytes[srcPos16] : 0;
+          const b1 = (srcPos16 + 1 < srcBytes.length) ? srcBytes[srcPos16 + 1] : 0;
+          wavBytes[dst] = lsb;
+          wavBytes[dst + 1] = b0;
+          wavBytes[dst + 2] = b1;
+          dst += 3;
+        }
+      }
+
+      // Optional 'smpl' chunk for DAW/sampler loop metadata preservation
+      if (hasLoop) {
+        const smplPos = 44 + dataByteLength;
+        writeStr(smplPos, 'smpl');
+        wavView.setUint32(smplPos + 4, 60, true); // chunk data size
+        wavView.setUint32(smplPos + 8, 0, true);  // Manufacturer
+        wavView.setUint32(smplPos + 12, 0, true); // Product
+        wavView.setUint32(smplPos + 16, Math.round(1e9 / sampleRate), true); // Sample Period (ns)
+        const unityNote = (shdr.originalPitch >= 0 && shdr.originalPitch <= 127) ? shdr.originalPitch : 60;
+        wavView.setUint32(smplPos + 20, unityNote, true); // MIDI Unity Note
+        wavView.setUint32(smplPos + 24, 0, true); // MIDI Pitch Fraction
+        wavView.setUint32(smplPos + 28, 0, true); // SMPTE Format
+        wavView.setUint32(smplPos + 32, 0, true); // SMPTE Offset
+        wavView.setUint32(smplPos + 36, 1, true); // Num Sample Loops = 1
+        wavView.setUint32(smplPos + 40, 0, true); // Sampler Data = 0
+
+        // Loop struct (24 bytes)
+        wavView.setUint32(smplPos + 44, 0, true); // Cue Point ID
+        wavView.setUint32(smplPos + 48, 0, true); // Type (0 = Forward loop)
+        wavView.setUint32(smplPos + 52, loopStart, true); // Start (frames)
+        wavView.setUint32(smplPos + 56, Math.max(loopStart, loopEnd - 1), true); // End (inclusive frame in RIFF smpl)
+        wavView.setUint32(smplPos + 60, 0, true); // Fraction
+        wavView.setUint32(smplPos + 64, 0, true); // Play Count (0 = infinite)
+      }
+
+      return wavBuffer;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 4. ARIA-Compliant SFZ Generator
+    // ----------------------------------------------------------------------------
+    function getPresetFolderAndFilenames(preset, folderFormat) {
+      const cleanName = sanitizeFilename(preset.name, `Preset_${preset.preset}`);
+      const bankStr = String(preset.bank).padStart(3, '0');
+      const progStr = String(preset.preset).padStart(3, '0');
+
+      let folderName = cleanName;
+      if (folderFormat === 'bank_prog_name') {
+        folderName = `${bankStr}-${progStr}_${cleanName}`;
+      } else if (folderFormat === 'prog_name') {
+        folderName = `${progStr}_${cleanName}`;
+      }
+
+      // Per user requirement: inside the program folder, create <program_name>.sfz and samples/ folder
+      const sfzFileName = `${folderName}.sfz`;
+      return { folderName, sfzFileName, cleanName };
+    }
+
+    function buildUniqueSampleFilenames(sf2Data, preset) {
+      const map = new Map(); // sampleIdx -> "sample_name.wav"
+      const usedNames = new Set();
+
+      for (const sIdx of preset.sampleIndices) {
+        const shdr = sf2Data.samples[sIdx];
+        let base = sanitizeFilename(shdr.name, `sample_${sIdx}`);
+        let candidate = `${base}.wav`;
+        let counter = 2;
+        while (usedNames.has(candidate.toLowerCase())) {
+          candidate = `${base}_${counter}.wav`;
+          counter++;
+        }
+        usedNames.add(candidate.toLowerCase());
+        map.set(sIdx, candidate);
+      }
+      return map;
+    }
+
+    function generateAriaSfz(sf2Data, preset, options) {
+      const sampleFileMap = buildUniqueSampleFilenames(sf2Data, preset);
+      const lines = [];
+
+      // Header Comments
+      lines.push(`// ============================================================================`);
+      lines.push(`// Program   : ${preset.name} (Bank ${preset.bank}, Preset ${preset.preset})`);
+      lines.push(`// Source SF2: ${sf2Data.info.name} (SF2 v${sf2Data.info.version})`);
+      if (sf2Data.info.author) lines.push(`// Author    : ${sf2Data.info.author}`);
+      if (sf2Data.info.copyright) lines.push(`// Copyright : ${sf2Data.info.copyright}`);
+      lines.push(`// Format    : SFZ v2 / ARIA Extension Compliant (Sforzando / ARIA Engine)`);
+      lines.push(`// ============================================================================`);
+      lines.push('');
+
+      // <control> section (ARIA standard)
+      lines.push('<control>');
+      lines.push('default_path=samples/');
+
+      if (options.ariaControls === 'full') {
+        lines.push('');
+        lines.push('// ARIA Standard Performance Controllers & Labels');
+        lines.push('set_cc7=100     // Master Volume');
+        lines.push('set_cc10=64     // Pan');
+        lines.push('set_cc11=127    // Expression');
+        lines.push('set_cc74=64     // Filter Cutoff');
+        lines.push('set_cc71=0      // Filter Resonance');
+        lines.push('set_cc1=0       // Modulation Wheel (Vibrato)');
+        lines.push('label_cc7=Volume');
+        lines.push('label_cc10=Pan');
+        lines.push('label_cc11=Expression');
+        lines.push('label_cc74=Filter Cutoff');
+        lines.push('label_cc71=Filter Resonance');
+        lines.push('label_cc1=Vibrato Depth');
+      } else if (options.ariaControls === 'basic') {
+        lines.push('set_cc7=100');
+        lines.push('set_cc10=64');
+        lines.push('set_cc11=127');
+      }
+      lines.push('');
+
+      // <global> section
+      lines.push('<global>');
+      lines.push('ampeg_vel2attack=0');
+      lines.push('loop_mode=no_loop');
+      if (options.ariaControls === 'full') {
+        lines.push('// ARIA Continuous Controller Modulations');
+        lines.push('amplitude_oncc7=100');
+        lines.push('amplitude_curvecc7=4');
+        lines.push('pan_oncc10=100');
+        lines.push('pan_curvecc10=1');
+        lines.push('amplitude_oncc11=100');
+        lines.push('amplitude_curvecc11=4');
+        lines.push('cutoff_oncc74=4800');
+        lines.push('resonance_oncc71=12');
+        lines.push('lfo01_freq=5.2');
+        lines.push('lfo01_pitch=25');
+        lines.push('lfo01_pitch_oncc1=50');
+      }
+      lines.push('');
+
+      // Convert each region into SFZ opcodes
+      const regionEntries = preset.regions.map((reg) => {
+        const g = reg.gens;
+        const shdr = reg.sampleHdr;
+        const wavName = sampleFileMap.get(reg.sampleIdx);
+        const totalFrames = Math.max(0, shdr.end - shdr.start);
+
+        // Root key & tuning
+        let rootKey = (g[SF2_GEN.overridingRootKey] >= 0 && g[SF2_GEN.overridingRootKey] <= 127)
+          ? g[SF2_GEN.overridingRootKey]
+          : ((shdr.originalPitch >= 0 && shdr.originalPitch <= 127) ? shdr.originalPitch : 60);
+
+        const coarseTune = g[SF2_GEN.coarseTune] || 0;
+        const fineTune = (g[SF2_GEN.fineTune] || 0) + (shdr.pitchCorrection || 0);
+        const scaleTuning = (g[SF2_GEN.scaleTuning] !== undefined) ? g[SF2_GEN.scaleTuning] : 100;
+
+        // Sample start/end offsets
+        const startOffset = (g[SF2_GEN.startAddrsOffset] || 0) + (g[SF2_GEN.startAddrsCoarseOffset] || 0) * 32768;
+        const endOffset = (g[SF2_GEN.endAddrsOffset] || 0) + (g[SF2_GEN.endAddrsCoarseOffset] || 0) * 32768;
+        const effectiveEnd = Math.max(0, totalFrames + endOffset);
+
+        // Loop mode & points
+        const sampleMode = g[SF2_GEN.sampleModes] || 0;
+        const loopStartOff = (g[SF2_GEN.startloopAddrsOffset] || 0) + (g[SF2_GEN.startloopAddrsCoarseOffset] || 0) * 32768;
+        const loopEndOff = (g[SF2_GEN.endloopAddrsOffset] || 0) + (g[SF2_GEN.endloopAddrsCoarseOffset] || 0) * 32768;
+
+        const loopStart = Math.max(0, (shdr.startLoop - shdr.start) + loopStartOff);
+        // In SFZ, loop_end is inclusive of the last looped sample frame
+        const loopEnd = Math.max(loopStart, (shdr.endLoop - shdr.start) + loopEndOff - 1);
+
+        let loopModeStr = 'no_loop';
+        if ((sampleMode === 1 || sampleMode === 3) && loopEnd > loopStart) {
+          loopModeStr = (sampleMode === 3) ? 'loop_sustain' : 'loop_continuous';
+        }
+
+        // Volume & Pan
+        const attenCb = g[SF2_GEN.initialAttenuation] || 0;
+        const volumeDb = -(attenCb * 0.1);
+        const panPercent = Math.max(-100, Math.min(100, (g[SF2_GEN.pan] || 0) * 0.2)); // SF2 pan is -500..+500 -> -100..+100
+
+        // Amp Envelope (AHDSR)
+        const ampegDelay = timecentsToSeconds(g[SF2_GEN.delayVolEnv]);
+        const ampegAttack = timecentsToSeconds(g[SF2_GEN.attackVolEnv]);
+        const ampegHold = timecentsToSeconds(g[SF2_GEN.holdVolEnv]);
+        const ampegDecay = timecentsToSeconds(g[SF2_GEN.decayVolEnv]);
+        // SF2 sustainVolEnv is attenuation in centibels (0 = 100% sustain, 1000 = -100dB = 0% sustain)
+        const sustainAttenDb = Math.max(0, (g[SF2_GEN.sustainVolEnv] || 0) * 0.1);
+        const ampegSustain = sustainAttenDb >= 100 ? 0 : Math.pow(10, -sustainAttenDb / 20) * 100;
+        const ampegRelease = Math.max(0.005, timecentsToSeconds(g[SF2_GEN.releaseVolEnv]));
+
+        // Low-pass Filter
+        const filterFcCents = g[SF2_GEN.initialFilterFc];
+        const filterQcb = g[SF2_GEN.initialFilterQ] || 0;
+        const hasFilter = filterFcCents < 13400 || filterQcb > 0;
+        const cutoffHz = absCentsToHz(Math.min(13500, Math.max(1500, filterFcCents)));
+        const resonanceDb = filterQcb * 0.1;
+
+        // Exclusive Class (Polyphony group / Hi-hat mute group)
+        const exclClass = g[SF2_GEN.exclusiveClass] || 0;
+
+        // Mod Envelope -> Pitch / Filter
+        const modEnvToPitch = g[SF2_GEN.modEnvToPitch] || 0;
+        const modEnvToFilterFc = g[SF2_GEN.modEnvToFilterFc] || 0;
+        const hasModEnv = (modEnvToPitch !== 0 || modEnvToFilterFc !== 0);
+
+        return {
+          instName: reg.instName,
+          wavName,
+          loKey: reg.loKey,
+          hiKey: reg.hiKey,
+          loVel: reg.loVel,
+          hiVel: reg.hiVel,
+          rootKey,
+          coarseTune,
+          fineTune,
+          scaleTuning,
+          startOffset,
+          effectiveEnd,
+          totalFrames,
+          loopModeStr,
+          loopStart,
+          loopEnd,
+          volumeDb,
+          panPercent,
+          ampegDelay,
+          ampegAttack,
+          ampegHold,
+          ampegDecay,
+          ampegSustain,
+          ampegRelease,
+          hasFilter,
+          cutoffHz,
+          resonanceDb,
+          exclClass,
+          hasModEnv,
+          modEnvToPitch,
+          modEnvToFilterFc,
+          filegDelay: timecentsToSeconds(g[SF2_GEN.delayModEnv]),
+          filegAttack: timecentsToSeconds(g[SF2_GEN.attackModEnv]),
+          filegHold: timecentsToSeconds(g[SF2_GEN.holdModEnv]),
+          filegDecay: timecentsToSeconds(g[SF2_GEN.decayModEnv]),
+          filegSustain: Math.max(0, 100 - ((g[SF2_GEN.sustainModEnv] || 0) * 0.1)),
+          filegRelease: timecentsToSeconds(g[SF2_GEN.releaseModEnv])
+        };
+      });
+
+      if (options.hierarchy === 'group_region') {
+        // Group by Instrument Name for clean ARIA SFZ structure
+        const groups = new Map();
+        for (const r of regionEntries) {
+          if (!groups.has(r.instName)) groups.set(r.instName, []);
+          groups.get(r.instName).push(r);
+        }
+
+        for (const [instName, regs] of groups.entries()) {
+          lines.push(`// ----------------------------------------------------------------------------`);
+          lines.push(`// Instrument Layer: ${instName}`);
+          lines.push(`// ----------------------------------------------------------------------------`);
+          lines.push('<group>');
+          lines.push(`group_label=${sanitizeFilename(instName, 'Layer')}`);
+          lines.push('');
+
+          for (const r of regs) {
+            lines.push(...formatRegionOpcodes(r));
+            lines.push('');
+          }
+        }
+      } else {
+        for (const r of regionEntries) {
+          lines.push(...formatRegionOpcodes(r));
+          lines.push('');
+        }
+      }
+
+      return lines.join('\n');
+    }
+
+    function formatRegionOpcodes(r) {
+      const out = ['<region>'];
+      out.push(`sample=${r.wavName}`);
+      out.push(`lokey=${r.loKey} hikey=${r.hiKey} pitch_keycenter=${r.rootKey}`);
+      if (r.loVel > 0 || r.hiVel < 127) {
+        out.push(`lovel=${r.loVel} hivel=${r.hiVel}`);
+      }
+      if (r.scaleTuning !== 100) {
+        out.push(`pitch_keytrack=${r.scaleTuning}`);
+      }
+      if (r.coarseTune !== 0) {
+        out.push(`transpose=${r.coarseTune}`);
+      }
+      if (r.fineTune !== 0) {
+        out.push(`tune=${r.fineTune}`);
+      }
+      if (r.startOffset > 0) {
+        out.push(`offset=${r.startOffset}`);
+      }
+      if (r.effectiveEnd > 0 && r.effectiveEnd < r.totalFrames) {
+        out.push(`end=${r.effectiveEnd}`);
+      }
+      if (r.loopModeStr !== 'no_loop') {
+        out.push(`loop_mode=${r.loopModeStr}`);
+        out.push(`loop_start=${r.loopStart}`);
+        out.push(`loop_end=${r.loopEnd}`);
+      }
+      if (Math.abs(r.volumeDb) > 0.01) {
+        out.push(`volume=${formatNum(r.volumeDb, 2)}`);
+      }
+      if (Math.abs(r.panPercent) > 0.1) {
+        out.push(`pan=${formatNum(r.panPercent, 1)}`);
+      }
+      if (r.exclClass > 0) {
+        out.push(`group=${r.exclClass} off_by=${r.exclClass}`);
+      }
+
+      // Amp Envelope (AHDSR)
+      const envParts = [];
+      if (r.ampegDelay > 0.001) envParts.push(`ampeg_delay=${formatNum(r.ampegDelay, 4)}`);
+      if (r.ampegAttack > 0.001) envParts.push(`ampeg_attack=${formatNum(r.ampegAttack, 4)}`);
+      if (r.ampegHold > 0.001) envParts.push(`ampeg_hold=${formatNum(r.ampegHold, 4)}`);
+      if (r.ampegDecay > 0.001) envParts.push(`ampeg_decay=${formatNum(r.ampegDecay, 4)}`);
+      if (Math.abs(r.ampegSustain - 100) > 0.1) envParts.push(`ampeg_sustain=${formatNum(r.ampegSustain, 2)}`);
+      envParts.push(`ampeg_release=${formatNum(r.ampegRelease, 4)}`);
+      out.push(envParts.join(' '));
+
+      // Filter
+      if (r.hasFilter) {
+        out.push(`fil_type=lpf_2p cutoff=${formatNum(r.cutoffHz, 1)} resonance=${formatNum(r.resonanceDb, 2)}`);
+      }
+
+      // Mod Envelope (Pitch / Filter)
+      if (r.hasModEnv) {
+        if (r.modEnvToFilterFc !== 0) {
+          const fEnvParts = [];
+          if (r.filegDelay > 0.001) fEnvParts.push(`fileg_delay=${formatNum(r.filegDelay, 4)}`);
+          if (r.filegAttack > 0.001) fEnvParts.push(`fileg_attack=${formatNum(r.filegAttack, 4)}`);
+          if (r.filegHold > 0.001) fEnvParts.push(`fileg_hold=${formatNum(r.filegHold, 4)}`);
+          if (r.filegDecay > 0.001) fEnvParts.push(`fileg_decay=${formatNum(r.filegDecay, 4)}`);
+          fEnvParts.push(`fileg_sustain=${formatNum(r.filegSustain, 2)}`);
+          fEnvParts.push(`fileg_release=${formatNum(r.filegRelease, 4)}`);
+          fEnvParts.push(`fileg_depth=${r.modEnvToFilterFc}`);
+          out.push(fEnvParts.join(' '));
+        }
+        if (r.modEnvToPitch !== 0) {
+          const pEnvParts = [];
+          if (r.filegDelay > 0.001) pEnvParts.push(`pitcheg_delay=${formatNum(r.filegDelay, 4)}`);
+          if (r.filegAttack > 0.001) pEnvParts.push(`pitcheg_attack=${formatNum(r.filegAttack, 4)}`);
+          if (r.filegHold > 0.001) pEnvParts.push(`pitcheg_hold=${formatNum(r.filegHold, 4)}`);
+          if (r.filegDecay > 0.001) pEnvParts.push(`pitcheg_decay=${formatNum(r.filegDecay, 4)}`);
+          pEnvParts.push(`pitcheg_sustain=${formatNum(r.filegSustain, 2)}`);
+          pEnvParts.push(`pitcheg_release=${formatNum(r.filegRelease, 4)}`);
+          pEnvParts.push(`pitcheg_depth=${r.modEnvToPitch}`);
+          out.push(pEnvParts.join(' '));
+        }
+      }
+
+      return out;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 5. Web Audio API Audition Engine (Sample & Chord Preview)
+    // ----------------------------------------------------------------------------
+    class WebAudioAudition {
+      constructor() {
+        this.ctx = null;
+        this.activeSources = [];
+      }
+
+      ensureContext() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      stopAll() {
+        for (const src of this.activeSources) {
+          try {
+            src.stop();
+            src.disconnect();
+          } catch (e) {}
+        }
+        this.activeSources = [];
+      }
+
+      playSample(sf2Data, sampleIdx, playbackRate = 1.0, maxDurationSec = 3.0) {
+        this.ensureContext();
+        this.stopAll();
+
+        const shdr = sf2Data.samples[sampleIdx];
+        const numFrames = Math.max(0, shdr.end - shdr.start);
+        if (numFrames === 0) return;
+
+        const sampleRate = shdr.sampleRate || 44100;
+        const audioBuf = this.ctx.createBuffer(1, numFrames, sampleRate);
+        const channelData = audioBuf.getChannelData(0);
+
+        const baseOffset = sf2Data.smplOffset + shdr.start * 2;
+        const view = sf2Data.view;
+        const maxByte = sf2Data.buffer.byteLength - 2;
+
+        for (let i = 0; i < numFrames; i++) {
+          const pos = baseOffset + i * 2;
+          if (pos <= maxByte) {
+            channelData[i] = view.getInt16(pos, true) / 32768.0;
+          }
+        }
+
+        const source = this.ctx.createBufferSource();
+        source.buffer = audioBuf;
+        source.playbackRate.value = playbackRate;
+
+        // Apply loop if present
+        const loopStartSec = (shdr.startLoop - shdr.start) / sampleRate;
+        const loopEndSec = (shdr.endLoop - shdr.start) / sampleRate;
+        if (loopEndSec > loopStartSec && loopEndSec <= audioBuf.duration) {
+          source.loop = true;
+          source.loopStart = Math.max(0, loopStartSec);
+          source.loopEnd = loopEndSec;
+        }
+
+        const gainNode = this.ctx.createGain();
+        const now = this.ctx.currentTime;
+        gainNode.gain.setValueAtTime(0.85, now);
+        // Smooth fade-out at end of audition
+        const playDur = source.loop ? maxDurationSec : Math.min(maxDurationSec, audioBuf.duration / playbackRate);
+        gainNode.gain.setValueAtTime(0.85, now + Math.max(0.05, playDur - 0.15));
+        gainNode.gain.linearRampToValueAtTime(0.0001, now + playDur);
+
+        source.connect(gainNode);
+        gainNode.connect(this.ctx.destination);
+
+        source.start(now);
+        source.stop(now + playDur + 0.02);
+        this.activeSources.push(source);
+      }
+
+      /**
+       * Quick audition of a preset by finding the region matching MIDI note 60 (C4) or middle region
+       */
+      auditionPreset(sf2Data, preset) {
+        if (!preset || preset.regions.length === 0) return;
+        // Prefer a region covering MIDI note 60 (C4), velocity 100
+        let targetReg = preset.regions.find(r => r.loKey <= 60 && r.hiKey >= 60 && r.loVel <= 100 && r.hiVel >= 100);
+        if (!targetReg) {
+          targetReg = preset.regions[Math.floor(preset.regions.length / 2)];
+        }
+
+        const g = targetReg.gens;
+        const shdr = targetReg.sampleHdr;
+        const rootKey = (g[SF2_GEN.overridingRootKey] >= 0 && g[SF2_GEN.overridingRootKey] <= 127)
+          ? g[SF2_GEN.overridingRootKey]
+          : ((shdr.originalPitch >= 0 && shdr.originalPitch <= 127) ? shdr.originalPitch : 60);
+
+        const targetMidi = (targetReg.loKey <= 60 && targetReg.hiKey >= 60)
+          ? 60
+          : Math.round((targetReg.loKey + targetReg.hiKey) / 2);
+
+        const coarse = g[SF2_GEN.coarseTune] || 0;
+        const fine = (g[SF2_GEN.fineTune] || 0) + (shdr.pitchCorrection || 0);
+        const semitoneDiff = (targetMidi - rootKey) + coarse + (fine / 100);
+        const rate = Math.pow(2, semitoneDiff / 12);
+
+        this.playSample(sf2Data, targetReg.sampleIdx, rate, 2.2);
+      }
+    }
+
+    // ----------------------------------------------------------------------------
+    // 6. UI Controller & State Management
+    // ----------------------------------------------------------------------------
+    const state = {
+      sf2Data: null,
+      rawFileName: '',
+      selectedPresetIds: new Set(),
+      activePresetId: null,
+      activeTab: 'sfz',
+      searchQuery: '',
+      audition: new WebAudioAudition()
+    };
+
+    // DOM Elements
+    const el = {
+      dropZoneSection: document.getElementById('dropZoneSection'),
+      dropZone: document.getElementById('dropZone'),
+      sf2FileInput: document.getElementById('sf2FileInput'),
+      workspaceSection: document.getElementById('workspaceSection'),
+      btnReset: document.getElementById('btnReset'),
+      sf2Title: document.getElementById('sf2Title'),
+      sf2VersionBadge: document.getElementById('sf2VersionBadge'),
+      sf2BitBadge: document.getElementById('sf2BitBadge'),
+      sf2Meta: document.getElementById('sf2Meta'),
+      btnExportSelected: document.getElementById('btnExportSelected'),
+      btnExportLabel: document.getElementById('btnExportLabel'),
+      progressPanel: document.getElementById('progressPanel'),
+      progressStatus: document.getElementById('progressStatus'),
+      progressPercent: document.getElementById('progressPercent'),
+      progressBar: document.getElementById('progressBar'),
+      optFolderFormat: document.getElementById('optFolderFormat'),
+      optAriaControls: document.getElementById('optAriaControls'),
+      optWavFormat: document.getElementById('optWavFormat'),
+      optHierarchy: document.getElementById('optHierarchy'),
+      presetCountBadge: document.getElementById('presetCountBadge'),
+      btnSelectAll: document.getElementById('btnSelectAll'),
+      btnDeselectAll: document.getElementById('btnDeselectAll'),
+      presetSearchInput: document.getElementById('presetSearchInput'),
+      presetListContainer: document.getElementById('presetListContainer'),
+      inspectorBankProg: document.getElementById('inspectorBankProg'),
+      inspectorTitle: document.getElementById('inspectorTitle'),
+      sampleTabCount: document.getElementById('sampleTabCount'),
+      sfzFilenameLabel: document.getElementById('sfzFilenameLabel'),
+      sfzCodePreview: document.getElementById('sfzCodePreview'),
+      btnCopySfz: document.getElementById('btnCopySfz'),
+      btnDownloadSinglePreset: document.getElementById('btnDownloadSinglePreset'),
+      sampleListContainer: document.getElementById('sampleListContainer'),
+      btnStopAudio: document.getElementById('btnStopAudio'),
+      directoryTreePreview: document.getElementById('directoryTreePreview'),
+      tabContentSfz: document.getElementById('tabContentSfz'),
+      tabContentSamples: document.getElementById('tabContentSamples'),
+      tabContentTree: document.getElementById('tabContentTree'),
+      toastContainer: document.getElementById('toastContainer')
+    };
+
+    function showToast(message, type = 'info') {
+      const colors = {
+        info: 'bg-daw-card border-cyan-500/50 text-slate-100',
+        success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+        error: 'bg-rose-950/90 border-rose-500/50 text-rose-200'
+      };
+      const icons = {
+        info: 'fa-circle-info text-cyan-400',
+        success: 'fa-circle-check text-emerald-400',
+        error: 'fa-triangle-exclamation text-rose-400'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto border rounded-xl px-4 py-3 shadow-2xl text-xs flex items-center gap-3 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base"></i><span class="flex-1 leading-relaxed">${message}</span>`;
+      el.toastContainer.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 4000);
+    }
+
+    function getCurrentOptions() {
+      return {
+        folderFormat: el.optFolderFormat.value,
+        ariaControls: el.optAriaControls.value,
+        wavFormat: el.optWavFormat.value,
+        hierarchy: el.optHierarchy.value
+      };
+    }
+
+    // File Upload & Drag-and-Drop Handlers
+    el.dropZone.addEventListener('click', () => el.sf2FileInput.click());
+    el.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      el.dropZone.classList.add('border-cyan-400', 'bg-daw-panel');
+    });
+    el.dropZone.addEventListener('dragleave', () => {
+      el.dropZone.classList.remove('border-cyan-400', 'bg-daw-panel');
+    });
+    el.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove('border-cyan-400', 'bg-daw-panel');
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleSf2File(e.dataTransfer.files[0]);
+      }
+    });
+    el.sf2FileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleSf2File(e.target.files[0]);
+      }
+    });
+
+    el.btnReset.addEventListener('click', () => {
+      state.audition.stopAll();
+      state.sf2Data = null;
+      state.selectedPresetIds.clear();
+      state.activePresetId = null;
+      el.sf2FileInput.value = '';
+      el.workspaceSection.classList.add('hidden');
+      el.btnReset.classList.add('hidden');
+      el.dropZoneSection.classList.remove('hidden');
+    });
+
+    async function handleSf2File(file) {
+      if (!file.name.toLowerCase().endsWith('.sf2')) {
+        showToast('拡張子が .sf2 のSoundFontファイルを選択してください。', 'error');
+        return;
+      }
+
+      try {
+        showToast(`「${file.name}」を解析しています...`, 'info');
+        const arrayBuffer = await file.arrayBuffer();
+        const parser = new SF2Parser(arrayBuffer);
+        const parsed = parser.parse();
+
+        if (parsed.presets.length === 0) {
+          throw new Error('有効なプリセット（プログラム）がSF2内に見つかりませんでした。');
+        }
+
+        state.sf2Data = parsed;
+        state.rawFileName = file.name.replace(/\.sf2$/i, '');
+        state.selectedPresetIds = new Set(parsed.presets.map(p => p.id));
+        state.activePresetId = parsed.presets[0].id;
+        state.searchQuery = '';
+        el.presetSearchInput.value = '';
+
+        renderWorkspace();
+        showToast(`解析完了: ${parsed.presets.length} 個のプログラムを検出しました。`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(`SF2解析エラー: ${err.message}`, 'error');
+      }
+    }
+
+    function renderWorkspace() {
+      const { sf2Data } = state;
+      el.dropZoneSection.classList.add('hidden');
+      el.workspaceSection.classList.remove('hidden');
+      el.btnReset.classList.remove('hidden');
+
+      el.sf2Title.textContent = sf2Data.info.name || state.rawFileName;
+      el.sf2VersionBadge.textContent = `SF2 v${sf2Data.info.version}`;
+      el.sf2BitBadge.textContent = sf2Data.has24Bit ? '24-bit PCM (sm24対応)' : '16-bit PCM';
+
+      const totalRegions = sf2Data.presets.reduce((acc, p) => acc + p.regions.length, 0);
+      el.sf2Meta.textContent = `プログラム数: ${sf2Data.presets.length} | 総リージョン数: ${totalRegions} | 総サンプル数: ${sf2Data.samples.length}`;
+
+      updateExportButtonLabel();
+      renderPresetList();
+      renderInspector();
+    }
+
+    function updateExportButtonLabel() {
+      const count = state.selectedPresetIds.size;
+      el.btnExportLabel.textContent = count > 0
+        ? `選択中の ${count} プログラムをZIPで一括変換・ダウンロード`
+        : `変換するプログラムを選択してください`;
+      el.btnExportSelected.disabled = count === 0;
+      el.btnExportSelected.classList.toggle('opacity-50', count === 0);
+      el.btnExportSelected.classList.toggle('cursor-not-allowed', count === 0);
+    }
+
+    function renderPresetList() {
+      const { sf2Data, selectedPresetIds, activePresetId, searchQuery } = state;
+      const q = searchQuery.toLowerCase().trim();
+
+      const filtered = sf2Data.presets.filter(p => {
+        if (!q) return true;
+        const bp = `${String(p.bank).padStart(3, '0')}-${String(p.preset).padStart(3, '0')}`;
+        return p.name.toLowerCase().includes(q) || bp.includes(q);
+      });
+
+      el.presetCountBadge.textContent = `${filtered.length} / ${sf2Data.presets.length}`;
+      el.presetListContainer.innerHTML = '';
+
+      if (filtered.length === 0) {
+        el.presetListContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-500">一致するプログラムがありません</div>`;
+        return;
+      }
+
+      for (const p of filtered) {
+        const isChecked = selectedPresetIds.has(p.id);
+        const isActive = p.id === activePresetId;
+
+        const row = document.createElement('div');
+        row.className = `px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition ${
+          isActive ? 'bg-cyan-500/15 border-l-4 border-l-cyan-400' : 'hover:bg-daw-card/70 border-l-4 border-l-transparent'
+        }`;
+
+        const bankStr = String(p.bank).padStart(3, '0');
+        const progStr = String(p.preset).padStart(3, '0');
+
+        row.innerHTML = `
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <input type="checkbox" ${isChecked ? 'checked' : ''} class="preset-checkbox w-4 h-4 rounded border-daw-border bg-daw-bg text-cyan-500 focus:ring-cyan-500 cursor-pointer shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-daw-bg text-cyan-400 border border-daw-border shrink-0">${bankStr}:${progStr}</span>
+                <span class="text-sm font-medium text-white truncate">${escapeHtml(p.name)}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">
+                リージョン: ${p.regions.length} | WAVサンプル: ${p.sampleIndices.length}
+              </div>
+            </div>
+          </div>
+          <button class="btn-audition-preset px-2.5 py-1.5 rounded-lg bg-daw-bg hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-daw-border transition text-xs shrink-0" title="試聴 (Web Audio)">
+            <i class="fa-solid fa-play"></i>
+          </button>
+        `;
+
+        // Checkbox toggle
+        const cb = row.querySelector('.preset-checkbox');
+        cb.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (cb.checked) {
+            state.selectedPresetIds.add(p.id);
+          } else {
+            state.selectedPresetIds.delete(p.id);
+          }
+          updateExportButtonLabel();
+        });
+
+        // Audition button
+        const btnPlay = row.querySelector('.btn-audition-preset');
+        btnPlay.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.audition.auditionPreset(sf2Data, p);
+          showToast(`試聴中: ${p.name}`, 'info');
+        });
+
+        // Select row for inspector
+        row.addEventListener('click', () => {
+          state.activePresetId = p.id;
+          renderPresetList();
+          renderInspector();
+        });
+
+        el.presetListContainer.appendChild(row);
+      }
+    }
+
+    function renderInspector() {
+      const { sf2Data, activePresetId } = state;
+      const preset = sf2Data.presets.find(p => p.id === activePresetId);
+      if (!preset) return;
+
+      const options = getCurrentOptions();
+      const { folderName, sfzFileName } = getPresetFolderAndFilenames(preset, options.folderFormat);
+
+      el.inspectorBankProg.textContent = `BANK ${String(preset.bank).padStart(3, '0')} : PROGRAM ${String(preset.preset).padStart(3, '0')}`;
+      el.inspectorTitle.textContent = preset.name;
+      el.sampleTabCount.textContent = preset.sampleIndices.length;
+      el.sfzFilenameLabel.textContent = `${folderName}/${sfzFileName}`;
+
+      // 1. Render SFZ Preview
+      const sfzText = generateAriaSfz(sf2Data, preset, options);
+      el.sfzCodePreview.textContent = sfzText;
+
+      // 2. Render Samples List
+      const sampleFileMap = buildUniqueSampleFilenames(sf2Data, preset);
+      el.sampleListContainer.innerHTML = '';
+
+      if (preset.sampleIndices.length === 0) {
+        el.sampleListContainer.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">このプログラムにはサンプルがありません</div>`;
+      } else {
+        for (const sIdx of preset.sampleIndices) {
+          const shdr = sf2Data.samples[sIdx];
+          const wavName = sampleFileMap.get(sIdx);
+          const frames = Math.max(0, shdr.end - shdr.start);
+          const durSec = (frames / (shdr.sampleRate || 44100)).toFixed(2);
+          const hasLoop = shdr.endLoop > shdr.startLoop;
+
+          const item = document.createElement('div');
+          item.className = 'px-3 py-2.5 rounded-xl hover:bg-daw-card/80 flex items-center justify-between gap-3 transition';
+          item.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <i class="fa-solid fa-file-audio text-cyan-400 text-xs"></i>
+                <span class="font-mono text-xs font-medium text-white truncate">samples/${escapeHtml(wavName)}</span>
+                ${hasLoop ? '<span class="px-1.5 py-0.5 text-[10px] rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">LOOP</span>' : ''}
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5 font-mono">
+                ${shdr.sampleRate} Hz | ${durSec}s | Root: MIDI ${shdr.originalPitch} ${hasLoop ? `| Loop: ${shdr.startLoop - shdr.start}..${shdr.endLoop - shdr.start}` : ''}
+              </div>
+            </div>
+            <button class="btn-play-wav px-3 py-1.5 rounded-lg bg-daw-bg hover:bg-cyan-600 hover:text-white text-cyan-400 border border-daw-border text-xs transition flex items-center gap-1.5 shrink-0">
+              <i class="fa-solid fa-play"></i> 再生
+            </button>
+          `;
+
+          item.querySelector('.btn-play-wav').addEventListener('click', () => {
+            state.audition.playSample(sf2Data, sIdx, 1.0, 3.0);
+          });
+
+          el.sampleListContainer.appendChild(item);
+        }
+      }
+
+      // 3. Render Directory Tree Preview
+      const wavNames = Array.from(sampleFileMap.values());
+      const previewWavs = wavNames.slice(0, 8);
+      const remaining = wavNames.length - previewWavs.length;
+
+      let treeHtml = `
+        <div class="text-cyan-400 font-semibold"><i class="fa-solid fa-folder-open mr-1.5"></i>${escapeHtml(folderName)}/</div>
+        <div class="pl-5 text-emerald-400">├── <i class="fa-solid fa-file-code mr-1.5"></i>${escapeHtml(sfzFileName)}</div>
+        <div class="pl-5 text-amber-400">└── <i class="fa-solid fa-folder-open mr-1.5"></i>samples/</div>
+      `;
+      previewWavs.forEach((w, idx) => {
+        const isLast = (idx === previewWavs.length - 1) && remaining === 0;
+        const branch = isLast ? '└──' : '├──';
+        treeHtml += `<div class="pl-11 text-slate-300">${branch} <i class="fa-solid fa-file-audio text-slate-500 mr-1.5"></i>${escapeHtml(w)}</div>`;
+      });
+      if (remaining > 0) {
+        treeHtml += `<div class="pl-11 text-slate-500">└── ... 他 ${remaining} 個の .wav ファイル</div>`;
+      }
+      el.directoryTreePreview.innerHTML = treeHtml;
+    }
+
+    // Tab switching in Inspector
+    document.querySelectorAll('.inspector-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        state.activeTab = target;
+
+        document.querySelectorAll('.inspector-tab').forEach(b => {
+          const active = b.dataset.tab === target;
+          b.classList.toggle('bg-daw-accent', active);
+          b.classList.toggle('text-white', active);
+          b.classList.toggle('text-slate-400', !active);
+        });
+
+        el.tabContentSfz.classList.toggle('hidden', target !== 'sfz');
+        el.tabContentSamples.classList.toggle('hidden', target !== 'samples');
+        el.tabContentSamples.classList.toggle('flex', target === 'samples');
+        el.tabContentTree.classList.toggle('hidden', target !== 'tree');
+      });
+    });
+
+    // Re-render inspector when conversion options change
+    [el.optFolderFormat, el.optAriaControls, el.optWavFormat, el.optHierarchy].forEach(sel => {
+      sel.addEventListener('change', () => {
+        if (state.sf2Data) renderInspector();
+      });
+    });
+
+    // Search & Selection controls
+    el.presetSearchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      renderPresetList();
+    });
+
+    el.btnSelectAll.addEventListener('click', () => {
+      if (!state.sf2Data) return;
+      state.selectedPresetIds = new Set(state.sf2Data.presets.map(p => p.id));
+      renderPresetList();
+      updateExportButtonLabel();
+    });
+
+    el.btnDeselectAll.addEventListener('click', () => {
+      state.selectedPresetIds.clear();
+      renderPresetList();
+      updateExportButtonLabel();
+    });
+
+    el.btnStopAudio.addEventListener('click', () => {
+      state.audition.stopAll();
+    });
+
+    // Copy SFZ to clipboard
+    el.btnCopySfz.addEventListener('click', () => {
+      const text = el.sfzCodePreview.textContent;
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('SFZコードをクリップボードにコピーしました。', 'success');
+      } catch (e) {
+        showToast('コピーに失敗しました。', 'error');
+      }
+      document.body.removeChild(textarea);
+    });
+
+    // ----------------------------------------------------------------------------
+    // 7. ZIP Export Engine (Single Preset or Batch Selected Presets)
+    // ----------------------------------------------------------------------------
+    async function exportPresetsToZip(presetsToExport, zipBaseName) {
+      if (!state.sf2Data || presetsToExport.length === 0) return;
+
+      const options = getCurrentOptions();
+      const wavOpts = {
+        force16Bit: options.wavFormat === '16bit_smpl',
+        includeSmplChunk: options.wavFormat !== 'native_nosmpl'
+      };
+
+      el.progressPanel.classList.remove('hidden');
+      el.btnExportSelected.disabled = true;
+      el.btnDownloadSinglePreset.disabled = true;
+
+      const updateProgress = (pct, statusText) => {
+        el.progressBar.style.width = `${pct}%`;
+        el.progressPercent.textContent = `${Math.round(pct)}%`;
+        el.progressStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${statusText}`;
+      };
+
+      try {
+        const zip = new JSZip();
+        // Cache encoded WAV ArrayBuffers by sampleIdx so shared samples across presets are encoded once
+        const wavCache = new Map();
+        const usedFolderNames = new Set();
+
+        const totalPresets = presetsToExport.length;
+
+        for (let i = 0; i < totalPresets; i++) {
+          const preset = presetsToExport[i];
+          const pct = (i / totalPresets) * 80;
+          updateProgress(pct, `変換中 (${i + 1}/${totalPresets}): ${preset.name}`);
+
+          // Yield to UI thread so progress bar updates smoothly
+          await new Promise(r => setTimeout(r, 0));
+
+          let { folderName } = getPresetFolderAndFilenames(preset, options.folderFormat);
+          // Ensure unique folder name if two presets share identical names
+          let uniqueFolder = folderName;
+          let dupIdx = 2;
+          while (usedFolderNames.has(uniqueFolder.toLowerCase())) {
+            uniqueFolder = `${folderName}_${dupIdx}`;
+            dupIdx++;
+          }
+          usedFolderNames.add(uniqueFolder.toLowerCase());
+
+          const sfzFileName = `${uniqueFolder}.sfz`;
+          const sfzContent = generateAriaSfz(state.sf2Data, preset, options);
+
+          const progFolder = zip.folder(uniqueFolder);
+          progFolder.file(sfzFileName, sfzContent);
+
+          const samplesFolder = progFolder.folder('samples');
+          const sampleFileMap = buildUniqueSampleFilenames(state.sf2Data, preset);
+
+          for (const [sIdx, wavFilename] of sampleFileMap.entries()) {
+            let wavBuffer = wavCache.get(sIdx);
+            if (!wavBuffer) {
+              wavBuffer = encodeSampleToWav(state.sf2Data, sIdx, wavOpts);
+              wavCache.set(sIdx, wavBuffer);
+            }
+            samplesFolder.file(wavFilename, wavBuffer);
+          }
+        }
+
+        updateProgress(85, 'ZIPアーカイブを圧縮生成中...');
+        await new Promise(r => setTimeout(r, 10));
+
+        const blob = await zip.generateAsync(
+          { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 3 } },
+          (meta) => {
+            const zipPct = 85 + (meta.percent * 0.15);
+            updateProgress(zipPct, `ZIP圧縮中... (${Math.round(meta.percent)}%)`);
+          }
+        );
+
+        // Trigger download
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${sanitizeFilename(zipBaseName, 'SFZ_Export')}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+        showToast(`変換完了！ ${totalPresets} 個のプログラムをZIPでダウンロードしました。`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(`ZIP生成中にエラーが発生しました: ${err.message}`, 'error');
+      } finally {
+        el.progressPanel.classList.add('hidden');
+        el.btnExportSelected.disabled = false;
+        el.btnDownloadSinglePreset.disabled = false;
+        updateExportButtonLabel();
+      }
+    }
+
+    el.btnExportSelected.addEventListener('click', () => {
+      if (!state.sf2Data) return;
+      const targets = state.sf2Data.presets.filter(p => state.selectedPresetIds.has(p.id));
+      const baseName = `${state.sf2Data.info.name || state.rawFileName}_SFZ`;
+      exportPresetsToZip(targets, baseName);
+    });
+
+    el.btnDownloadSinglePreset.addEventListener('click', () => {
+      if (!state.sf2Data || state.activePresetId === null) return;
+      const target = state.sf2Data.presets.find(p => p.id === state.activePresetId);
+      if (!target) return;
+      const { folderName } = getPresetFolderAndFilenames(target, getCurrentOptions().folderFormat);
+      exportPresetsToZip([target], folderName);
+    });
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
