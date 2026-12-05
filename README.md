@@ -1,0 +1,2 @@
+# sf2_to_sfz_converter
+SF2形式のサウンドフォントをSFZに変換するツール
